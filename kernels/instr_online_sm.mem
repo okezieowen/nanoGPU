@@ -1,0 +1,77 @@
+00110_000_0000_0000_0000_0000_1000_0000 // [0] LDI S0, -128         ; Load min 16 bit value in running max register
+00110_000_0000_0000_0000_0001_0000_0000 // [1] LDI S1, 0            ; Initialize denominator to 0
+00110_000_0000_0000_0000_0010_0000_1000 // [2] LDI S2, VEC_LEN      ; Initialize vector length to 8
+00110_000_0000_0000_0000_0100_0000_0000 // [3] LDI, S4, 0x00        ; Load start address of vector group in global memory
+00110_000_0000_0000_0000_0111_0010_0000 // [4] LDI S7, 0x20         ; Load in base memory address of result
+00010_000_0000_0000_0000_0011_1110_0010 // [5] SMUL S3, S14, S2     ; BLOCK_ID * VEC_LEN
+00000_000_0000_0000_0000_0011_0011_0100 // [6] SADD S3, S3, S4      ; Get base address for each vector: VEC_START_ADD + (BLOCK_ID * VEC_LEN)
+10100_000_0000_0000_0000_0001_0011_0000 // [7] BCST V1, S3          ; Broadcast base address for each vector into vector reg
+01000_000_0000_0000_0000_0000_1101_0001 // [8] VADD V0, V13, V1     ; Get base address for each thread using lane id
+
+// LOOP START
+// Calculate max
+00111_000_0000_0000_0000_0101_0000_0000 // [9] MOV S5, S0           ; Back up current max
+10010_000_0000_0000_0000_0011_0000_0000 // [10] VLD V3, Mem[V0]      ; Load vector from global memory
+01110_000_0000_0000_0000_0000_0011_0000 // [11] VREDUCE_MAX S0, V3   ; Get max element for each vector
+00101_000_0000_0000_0000_0000_0101_0000 // [12] MAX S0, S5, S0       ; new_max = max(old max, new_max)
+
+// Calculate denominator
+00001_000_0000_0000_0000_0101_0000_0101 // [13] SSUB S5, S0, S5      ; delta = old_max - new_max
+00100_000_0000_0000_0000_0101_0101_0000 // [14] SEXP S5, S5          ; scaling_factor = exp(delta)
+00010_000_0000_0000_0000_0001_0001_0101 // [15] SMUL S1, S1, S5      ; Scale previous denominator
+10100_000_0000_0000_0000_0010_0000_0000 // [16] BCST V2, S0          ; Broadcast max from scalar to vector register
+01001_000_0000_0000_0000_0011_0010_0011 // [17] VSUB V3, V3, V2      ; Offset the elements of the vector by the max
+01100_000_0000_0000_0000_0011_0011_0000 // [18] VEXP V3, V3          ; Exponentiate offset vector
+01111_000_0000_0000_0000_0101_0011_0000 // [19] VREDUCE_ADD S5, V3   ; Get new denominator
+00000_000_0000_0000_0000_0001_0101_0001 // [20] SADD S1, S5, S1      ; Update denominator
+
+// Evaluate loop condition
+00110_000_0000_0000_0000_0101_0000_0001 // [21] LDI S5, 0x01         ; Load 1 for counter increment
+00000_000_0000_0000_0000_0110_0101_0110 // [22] SADD S6, S5, S6      ; Increment loop counter by 1
+01000_000_0000_0000_0000_0000_1111_0000 // [23] VADD V0, V15, V0      ; Increment memory pointer by BLOCK_DIM
+00010_000_0000_0000_0000_0101_0110_1111 // [24] SMUL S5, S6, S15     ; Get number of elements processed: loop counter * BLOCK_DIM
+00001_000_0000_0000_0000_0101_0010_0101 // [25] SSUB S5, S2, S5      ; Elements remaining? (i.e, is num_processed - VEC_LEN negative?)
+10101_000_0000_0000_0000_0100_0000_1001 // [26] Brn 0x09           ; Branch to address 9 if elements are remaining
+// LOOP END
+
+00110_000_0000_0000_0000_0110_0000_0000 // [27] LDI S6, 0x00         ; Zero out loop counter
+
+// NORMALIZATION LOOP START
+
+// Get memory address to read from
+00010_000_0000_0000_0000_0011_1110_0010 // [28] SMUL S3, S14, S2     ; BLOCK_ID * VEC_LEN
+00000_000_0000_0000_0000_0011_0011_0100 // [29] SADD S3, S3, S4      ; Get base address for each vector: VEC_START_ADD + (BLOCK_ID * VEC_LEN)
+10100_000_0000_0000_0000_0000_0011_0000 // [30] BCST V0, S3          ; Broadcast base address for each vector into vector reg
+01000_000_0000_0000_0000_0000_1101_0000 // [31] VADD V0, V13, V0     ; Get base address for each thread using lane id
+
+// Get memory address to write to
+00010_000_0000_0000_0000_0011_1110_0010 // [32] SMUL S3, S14, S2     ; BLOCK_ID * VEC_LEN
+00000_000_0000_0000_0000_0011_0011_0111 // [33] SADD S3, S3, S7      ; Get base address for each vector: VEC_START_ADD + (BLOCK_ID * VEC_LEN)
+10100_000_0000_0000_0000_0001_0011_0000 // [34] BCST V1, S3          ; Broadcast base address for each vector into vector reg
+01000_000_0000_0000_0000_0001_1101_0001 // [35] VADD V1, V13, V1     ; Get base address for each thread using lane id
+
+// Load vector chunk from global memory
+10010_000_0000_0000_0000_0011_0000_0000 // [36] VLD V3, Mem[V0]      ; Load vector from global memory
+
+// Rescale and exponentiate
+10100_000_0000_0000_0000_0010_0000_0000 // [37] BCST V2, S0          ; Broadcast global maximum
+01001_000_0000_0000_0000_0011_0010_0011 // [38] VSUB V3, V3, V2      ; Adjust each element by global maximum
+01100_000_0000_0000_0000_0011_0011_0000 // [39] VEXP V3, V3          ; Exponentiate vector
+10100_000_0000_0000_0000_0010_0001_0000 // [40] BCST V2, S1          ; Broadcast global denominator
+01011_000_0000_0000_0000_0100_0010_0011 // [41] VDIV V4, V2, V3      ; Divide vector by denominator
+
+// Write result back to global memory
+10011_000_0000_0000_0000_0000_0001_0100 // [42] VST Mem[V1], V4           ; Write result to global memory
+
+// Evaluate loop condition
+00110_000_0000_0000_0000_0101_0000_0001 // [43] LDI S5, 0x01         ; Load 1 for counter increment
+00000_000_0000_0000_0000_0110_0101_0110 // [44] SADD S6, S5, S6      ; Increment loop counter by 1
+00010_000_0000_0000_0000_0101_0110_1111 // [45] SMUL S5, S6, S15     ; Get number of elements processed: loop counter * BLOCK_DIM
+00001_000_0000_0000_0000_0101_0010_0101 // [46] SSUB S5, S2, S5      ; We done? (i.e, is num_processed - VEC_LEN negative?)
+
+01000_000_0000_0000_0000_0000_1111_0000 // [47] VADD V0, V15, V0      ; Increment next chunk pointer by BLOCK_DIM
+01000_000_0000_0000_0000_0001_1111_0001 // [48] VADD V1, V15, V1      ; Increment result address pointer by BLOCK_DIM
+
+10101_000_0000_0000_0000_0100_0010_0100 // [49] Brn 0x24             ; Branch to address 36 if we are not done
+
+11111_000_0000_0000_0000_0000_0000_0000 // [50] HALT                 ; Fucking stop

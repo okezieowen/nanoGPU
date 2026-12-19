@@ -1,0 +1,79 @@
+00110_000_0000_0000_0000_0000_1000_0000 // [00] LDI S0, -128    ; Initialize running maximum to the minimum Q8.8 value
+00110_000_0000_0000_0000_0001_0000_0000 // [01] LDI S1, 0       ; Initialize global denominator to zero
+00110_000_0000_0000_0000_0010_0000_1000 // [02] LDI S2, 8       ; Initialize vector length to 8 elements
+00110_000_0000_0000_0000_0100_0000_0000 // [03] LDI S4, 0       ; Load starting address of input vectors in global memory
+00110_000_0000_0000_0000_0111_0010_0000 // [04] LDI S7, 32      ; Load base memory address for normalized results
+00110_000_0000_0000_0000_0110_0000_0000 // [05] LDI S6, 0       ; Initialize loop counter to zero
+00010_000_0000_0000_0000_0011_0010_1110 // [06] SMUL S3, S14, S2 ; Calculate BLOCK_ID * VEC_LEN
+00000_000_0000_0000_0000_0011_0100_0011 // [07] SADD S3, S3, S4  ; Calculate input vector base address using block ID and input offset
+10100_000_0000_0000_0000_0000_0011_0000 // [08] BCST V0, S3     ; Broadcast input vector base address to all lanes
+01000_000_0000_0000_0000_0000_0000_1101 // [09] VADD V0, V13, V0 ; Add lane IDs to generate individual thread memory addresses
+
+// PASS 1: FIND GLOBAL MAXIMUM
+// MAX_LOOP, PC = 10
+
+10010_000_0000_0000_0000_0011_0000_0000 // [10] VLD V3, Mem[V0] ; Load four elements from global memory into vector register
+01110_000_0000_0000_0000_0101_0011_0000 // [11] VREDUCE_MAX S5, V3 ; Find maximum element in the current four-element chunk
+00101_000_0000_0000_0000_0000_0101_0000 // [12] SMAX S0, S0, S5 ; Update running maximum using the previous maximum and current chunk maximum
+00110_000_0000_0000_0000_0101_0000_0001 // [13] LDI S5, 1       ; Load one for loop counter increment
+00000_000_0000_0000_0000_0110_0101_0110 // [14] SADD S6, S6, S5 ; Increment loop counter by one
+01000_000_0000_0000_0000_0000_1111_0000 // [15] VADD V0, V0, V15 ; Increment memory addresses by BLOCK_DIM to access next chunk
+00010_000_0000_0000_0000_0101_1111_0110 // [16] SMUL S5, S6, S15 ; Calculate number of elements processed: loop counter * BLOCK_DIM
+00001_000_0000_0000_0000_0101_0010_0101 // [17] SSUB S5, S5, S2 ; Compare number of processed elements against vector length
+10101_000_0000_0000_0000_0100_0000_1010 // [18] BRn 10         ; Branch to address 10 if more elements remain to be processed
+
+// PASS 2 SETUP: RESET INPUT ADDRESS AND COUNTER
+
+00110_000_0000_0000_0000_0110_0000_0000 // [19] LDI S6, 0       ; Reset loop counter for denominator calculation
+00010_000_0000_0000_0000_0011_0010_1110 // [20] SMUL S3, S14, S2 ; Recalculate BLOCK_ID * VEC_LEN
+00000_000_0000_0000_0000_0011_0100_0011 // [21] SADD S3, S3, S4  ; Recalculate base address of input vector
+10100_000_0000_0000_0000_0000_0011_0000 // [22] BCST V0, S3     ; Broadcast input vector base address to all lanes
+01000_000_0000_0000_0000_0000_0000_1101 // [23] VADD V0, V13, V0 ; Restore memory addresses to the first four-element chunk
+
+// PASS 2: CALCULATE GLOBAL DENOMINATOR
+// DENOM_LOOP, PC = 24
+
+10010_000_0000_0000_0000_0011_0000_0000 // [24] VLD V3, Mem[V0] ; Reload four elements from global memory
+10100_000_0000_0000_0000_0010_0000_0000 // [25] BCST V2, S0     ; Broadcast global maximum from scalar to vector register
+01001_000_0000_0000_0000_0011_0010_0011 // [26] VSUB V3, V3, V2 ; Subtract global maximum from each element for numerical stability
+01100_000_0000_0000_0000_0011_0011_0000 // [27] VEXP V3, V3     ; Exponentiate each shifted element
+01111_000_0000_0000_0000_0101_0011_0000 // [28] VREDUCE_ADD S5, V3 ; Sum exponentials of all four elements in the current chunk
+00000_000_0000_0000_0000_0001_0101_0001 // [29] SADD S1, S1, S5 ; Accumulate chunk sum into the global denominator
+00110_000_0000_0000_0000_0101_0000_0001 // [30] LDI S5, 1       ; Load one for loop counter increment
+00000_000_0000_0000_0000_0110_0101_0110 // [31] SADD S6, S6, S5 ; Increment loop counter by one
+01000_000_0000_0000_0000_0000_1111_0000 // [32] VADD V0, V0, V15 ; Increment input memory addresses by BLOCK_DIM
+00010_000_0000_0000_0000_0101_1111_0110 // [33] SMUL S5, S6, S15 ; Calculate number of elements processed: loop counter * BLOCK_DIM
+00001_000_0000_0000_0000_0101_0010_0101 // [34] SSUB S5, S5, S2 ; Compare number of processed elements against vector length
+10101_000_0000_0000_0000_0100_0001_1000 // [35] BRn 24         ; Branch to address 24 if more elements remain in the vector
+
+// PASS 3 SETUP: RESET READ AND WRITE ADDRESSES
+
+00110_000_0000_0000_0000_0110_0000_0000 // [36] LDI S6, 0       ; Reset loop counter for normalization pass
+00010_000_0000_0000_0000_0011_0010_1110 // [37] SMUL S3, S14, S2 ; Calculate BLOCK_ID * VEC_LEN for input address
+00000_000_0000_0000_0000_0011_0100_0011 // [38] SADD S3, S3, S4  ; Calculate base address of input vector
+10100_000_0000_0000_0000_0000_0011_0000 // [39] BCST V0, S3     ; Broadcast input vector base address
+01000_000_0000_0000_0000_0000_0000_1101 // [40] VADD V0, V13, V0 ; Generate input addresses using lane IDs
+00010_000_0000_0000_0000_0011_0010_1110 // [41] SMUL S3, S14, S2 ; Calculate BLOCK_ID * VEC_LEN for output address
+00000_000_0000_0000_0000_0011_0111_0011 // [42] SADD S3, S3, S7  ; Add output memory offset to calculate result vector base address
+10100_000_0000_0000_0000_0001_0011_0000 // [43] BCST V1, S3     ; Broadcast result vector base address to all lanes
+01000_000_0000_0000_0000_0001_0001_1101 // [44] VADD V1, V13, V1 ; Generate output addresses using lane IDs
+
+// PASS 3: NORMALIZE AND STORE
+// NORM_LOOP, PC = 45
+
+10010_000_0000_0000_0000_0011_0000_0000 // [45] VLD V3, Mem[V0] ; Reload four elements from global memory for normalization
+10100_000_0000_0000_0000_0010_0000_0000 // [46] BCST V2, S0     ; Broadcast global maximum to all lanes
+01001_000_0000_0000_0000_0011_0010_0011 // [47] VSUB V3, V3, V2 ; Shift each element by subtracting the global maximum
+01100_000_0000_0000_0000_0011_0011_0000 // [48] VEXP V3, V3     ; Exponentiate the shifted vector elements
+10100_000_0000_0000_0000_0010_0001_0000 // [49] BCST V2, S1     ; Broadcast global denominator into vector register
+01011_000_0000_0000_0000_0100_0010_0011 // [50] VDIV V4, V3, V2 ; Divide each exponentiated element by the global denominator
+10011_000_0000_0000_0000_0000_0001_0100 // [51] VST Mem[V1], V4 ; Write four normalized probabilities back to global memory
+00110_000_0000_0000_0000_0101_0000_0001 // [52] LDI S5, 1       ; Load one for loop counter increment
+00000_000_0000_0000_0000_0110_0101_0110 // [53] SADD S6, S6, S5 ; Increment loop counter by one
+00010_000_0000_0000_0000_0101_1111_0110 // [54] SMUL S5, S6, S15 ; Calculate number of elements processed: loop counter * BLOCK_DIM
+00001_000_0000_0000_0000_0101_0010_0101 // [55] SSUB S5, S5, S2 ; Compare number of processed elements against vector length
+01000_000_0000_0000_0000_0000_1111_0000 // [56] VADD V0, V0, V15 ; Increment input memory pointer by BLOCK_DIM
+01000_000_0000_0000_0000_0001_1111_0001 // [57] VADD V1, V1, V15 ; Increment output memory pointer by BLOCK_DIM
+10101_000_0000_0000_0000_0100_0010_1101 // [58] BRn 45         ; Branch to address 45 if more elements remain to be normalized
+
+11111_000_0000_0000_0000_0000_0000_0000 // [59] HALT           ; Terminate warp execution after all eight probabilities are stored
