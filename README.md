@@ -10,6 +10,7 @@ This dislocation introduces a memory access latency that constitutes one of the 
 I have written a deep dive about it here: [Building a GPU from Scratch to Understand Memory Latency](https://medium.com/@okezieowen/building-a-gpu-from-scratch-to-understand-memory-latency-791d3b22d7bf)
 
 ## Architecture
+![Data flow](images/data_path.png)
 
 The GPU has a single compute unit, as I found this was sufficient for a first version. The compute unit executes threads in groups of four using a scalar ALU for working on scalar data and a four lane vector ALU for working on vector data. Both scalar and vector ALUs interface directly with a scalar register bank and a vector register bank respectively. There is a broadcast unit that pushes data from a scalar register to a vector register and a reduction units that do the opposite.
 
@@ -18,6 +19,8 @@ The compute unit also has an LSU for managing data transfer between the register
 NanoGPU uses signed Q8.8 format for representing decimal numbers. Division and exponentiation are both implemented using look up tables.
 
 ## Scheduling and Execution
+![Warp management and control flow](images/warp_management_and_control.png)
+
 When a kernel is launched, the number of thread blocks and the number of thread per blocks are specified. Thread groups (warps) are admitted into residence based on available resources by an admitter module. 
 
 Warps are scheduled for execution by a scheduler module in a round-robin fashion. A memory request (read/write) puts a warp to sleep and it can no longer be scheduled to execute instructions. When this request is completed, the warp is woken and can resume executing instructions. 
