@@ -2,7 +2,6 @@
 Learn how a GPU core manages memory latency by switching between different warps and handling the resulting complexity. 
 
 ## Overview
-
 GPUs were originally designed for graphics processing, but are now popularly used for running machine learning (ML) workloads. While the actual number crunching involved happens in the thousands of processing cores, the numbers to be crunched are held in a different location - the global memory. 
 
 This dislocation introduces a memory access latency that constitutes one of the biggest bottlenecks in the life cycle of a GPU operation. The GPU cores can process data faster than the GPU can transport the data to the cores.  NanoGPU is a project that grew out of my curiosity to understand how memory latency in a GPU presents a significant bottleneck and how GPU kernels can be written to work around this limitation.  
@@ -28,7 +27,6 @@ Warps are scheduled for execution by a scheduler module in a round-robin fashion
 A warp context manager (WCM) is used to keep track of the state of warps (ready/asleep) and the resources available (occupied by a warp/free). Memory requests are tagged, so that, on completion, the WCM knows what warp to wake up.
 
 ## Instruction Set Architecture (ISA)
-
 NanoGPU uses a custom 32-bit instruction set, with the 5-bit master opcode stored in `instr[31:27]`.
 
 | Opcode | Instruction | Operation | 32-bit Encoding |
@@ -59,7 +57,6 @@ NanoGPU uses a custom 32-bit instruction set, with the 5-bit master opcode store
 | `11111` | HALT | Halt warp execution | `11111 xxx xxxx xxxx xxxx Cxxx xxxx xxxx` |
 
 ### Mnemonics
-
 - `AAAA`: Source register A (4 bits)
 - `BBBB`: Source register B (4 bits)
 - `CCCC`: Destination register C (4 bits)
@@ -262,7 +259,6 @@ The testbench launches four thread blocks, each processing one 8-element input v
 In this test, online softmax reduced vector loads by 33.33% and simulated execution cycles by 14.16% (1.165× speedup). The improvement comes from updating the running maximum and denominator during the first pass, avoiding a separate pass to compute the denominator.
 
 ## Repo file system
-
 ```text
 nanoGPU/
 ├── source/                 # SystemVerilog compute and memory modules
@@ -277,7 +273,6 @@ nanoGPU/
 ```
 
 ## Running the simulation
-
 The design was developed and tested in WSL/Linux using [Icarus Verilog](https://steveicarus.github.io/iverilog/) (`iverilog` and `vvp`). GTKWave is optional for waveform inspection.
 
 Install the simulator on Ubuntu/WSL:
@@ -303,8 +298,21 @@ To inspect waveforms (with GTKWave installed and a graphical display available):
 gtkwave gpu_benchmark.vcd gpu_signals.gtkw
 ```
 
-## Design scope and limitations
+## Results
+Both kernels yielded the same softmax outputs for our batch of four logit vectors. The global memory layout can be seen in the screenshot below, showing the logit vectors and the resulting softmax vectors. The difference can be seen in the 'effort' needed to compute the softmax.
 
+Here is the data memory showing the input logit vectors in bank 0 and the computed softmax results store in bank 1.
+![Data memory](images/data_memory.png)
+
+The performance for the offline softmax implementation is shown in the screenshot below. All four thread blocks - each with a single warp - are done executing in 452 cycles. 24 memory load instructions were issued and 8 memory write instructions were issued. There were 71 cycles during which no instructions were issued - this corresponds to cycles where a warp was put to sleep after a memory request.
+![Offline softmax metrics](images/offline_softmax_metrics.png)
+
+The performance for the online softmax implementation is shown in the screenshot below. Here, we can see the first, second, third and fourth admitted warps take 363 cycles, 367 cycles, 375 cycles and 383 cycles to finish executing the kernel. Again, this is because the second, third and fourth warps will experience longer queued loads due to bank conflicts. We also see that we issued 16 memory load requests, because we are able to stream the data and directly compute and readjust the running sum and running maximum on the fly.
+![Online softmax metrics](images/online_softmax_metrics.png)
+
+
+
+## Design scope and limitations
 NanoGPU is pretty barebones, since it was designed for learning and architectural experimentation. It has has the following limitations:
 
 - It models one compute unit and one shared four-lane datapath, so we cannot have true warp-execution parallelism.
