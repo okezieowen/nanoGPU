@@ -261,10 +261,10 @@ In this test, online softmax reduced vector loads by 33.33% and simulated execut
 ## Repo file system
 ```text
 nanoGPU/
-├── source/                 # SystemVerilog compute and memory modules
+├── source/                 # SystemVerilog compute unit and memory modules
 ├── test_bench/             # GPU simulation and benchmark testbench
-├── kernels/                # Offline and online softmax instruction memories
-├── lut/                    # Exponential and reciprocal lookup data
+├── kernels/                # Offline and online softmax kernels
+├── lut/                    # Exponential and reciprocal lookup tables
 ├── resources/              # Supporting calculations
 ├── run.sh                  # Compile and run the benchmark
 ├── gpu_signals.gtkw        # GTKWave signal configuration
@@ -273,16 +273,16 @@ nanoGPU/
 ```
 
 ## Running the simulation
-The design was developed and tested in WSL/Linux using [Icarus Verilog](https://steveicarus.github.io/iverilog/) (`iverilog` and `vvp`). GTKWave is optional for waveform inspection.
+The design was developed and tested in WSL using [Icarus Verilog](https://steveicarus.github.io/iverilog/) (`iverilog` and `vvp`).
 
-Install the simulator on Ubuntu/WSL:
+Install the simulator on WSL or Linux:
 
 ```bash
 sudo apt update
 sudo apt install iverilog
 ```
 
-Clone the repository and run the benchmark **from the repository root**:
+Clone the repo and run the testbench for benchmarking the kernels:
 
 ```bash
 git clone https://github.com/okezieowen/nanoGPU.git
@@ -290,9 +290,9 @@ cd nanoGPU
 bash run.sh
 ```
 
-`run.sh` compiles the SystemVerilog source and testbench, runs `vvp`, and prints the results of **both** softmax kernels. The testbench loads the instruction files from `kernels/` and writes `gpu_benchmark.vcd`.
+`run.sh` compiles the SystemVerilog source and testbench, runs `vvp`, and prints the results of both softmax kernels. The testbench loads the instruction files from `kernels/` and writes `gpu_benchmark.vcd`.
 
-To inspect waveforms (with GTKWave installed and a graphical display available):
+To inspect generated waveforms (make sure you have GTKWave installed):
 
 ```bash
 gtkwave gpu_benchmark.vcd gpu_signals.gtkw
